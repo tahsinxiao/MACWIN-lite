@@ -337,7 +337,7 @@ mod windows_app {
 
             let area = work_area();
             let _cfg = DesktopConfig::default();
-            let bar_h = scale_for_dpi(load_settings().top_bar_height_design_px, 96);
+            let bar_h = scale_for_dpi(settings().top_bar_height_design_px, 96);
             let bar = create_window(
                 instance,
                 &bar_class,
@@ -428,7 +428,7 @@ mod windows_app {
         let area = work_area();
         unsafe {
             let dpi = GetDpiForWindow(bar);
-            let bar_h = scale_for_dpi(DesktopConfig::default().top_bar_height_design_px, dpi);
+            let bar_h = scale_for_dpi(settings().top_bar_height_design_px, dpi);
             SetWindowPos(
                 bar,
                 HWND_TOPMOST,
@@ -468,6 +468,12 @@ mod windows_app {
                 "MACWIN Files not found next to desktop executable; build the workspace or place macwin-files.exe beside macwin-desktop.exe",
             ),
         }
+    }
+
+    static SETTINGS: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
+
+    fn settings() -> Settings {
+        *SETTINGS.get_or_init(load_settings)
     }
 
     fn load_settings() -> Settings {
