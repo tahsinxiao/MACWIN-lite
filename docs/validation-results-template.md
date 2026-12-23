@@ -28,3 +28,8 @@ Conditions (idle settle time, runs):
 Disk activity observed:
 Errors/logs:
 Known limitations confirmed:
+
+## Field captures
+Baseline (A) file: / MACWIN running (B) file: / After close (C) file:
+WinRust present/coexistence observations:
+Evidence level: captured (script) vs physically tested (observed) vs unverified:
