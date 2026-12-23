@@ -25,3 +25,17 @@ macwin-files (method only; no results yet).
 Status: implemented; CI-verified when PR CI passes; GUI/hardware unverified.
 Manual checklist: launch, navigate, open file/folder, large folder,
 inaccessible folder, DPI scaling, close cleanly.
+
+## Phase 3.5 integration
+Explicit registration in macwin-core (REGISTERED_APPS). Discovery: same
+directory as macwin-desktop.exe, then apps/ subfolder; no absolute paths.
+Missing app: dock click logs a useful warning, nothing breaks. Dock keeps
+Files (Explorer) and adds MACWIN Files beside it; launcher lists it when
+discovered, deduplicated. Shared settings v1 at
+%APPDATA%\MACWIN\settings.toml (version, animations_enabled,
+top_bar_height_design_px); missing/invalid values fall back to defaults;
+delete file to reset. No registry/IPC/services/autostart.
+Status: implemented + unit-tested; GUI behavior unverified on real Windows.
+Manual test: build workspace, run desktop, click MACWIN Files in dock,
+search it in launcher, remove exe and confirm graceful warning, edit
+settings height and restart, delete settings and confirm defaults.

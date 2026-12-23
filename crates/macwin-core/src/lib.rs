@@ -389,3 +389,156 @@ mod review_tests {
         assert_eq!(apps[0].target, "a.lnk");
     }
 }
+
+/// Explicit MACWIN app registration (Phase 3.5). No plugin system: apps are
+/// listed here, discovered next to the running executable, and launched as
+/// ordinary processes. Missing apps fail gracefully.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegisteredApp {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub exe_name: &'static str,
+}
+
+pub const REGISTERED_APPS: &[RegisteredApp] = &[RegisteredApp {
+    id: "macwin-files",
+    name: "MACWIN Files",
+    exe_name: "macwin-files.exe",
+}];
+
+/// Candidate locations for a registered app, in order: same directory as
+/// the desktop exe (packaged layout), then sibling app folder (dev layout
+/// target/<profile>/). No absolute/developer paths.
+pub fn app_candidates(exe_dir: &std::path::Path, app: &RegisteredApp) -> Vec<std::path::PathBuf> {
+    vec![
+        exe_dir.join(app.exe_name),
+        exe_dir.join("apps").join(app.exe_name),
+    ]
+}
+
+pub fn resolve_app(exe_dir: &std::path::Path, app: &RegisteredApp) -> Option<std::path::PathBuf> {
+    app_candidates(exe_dir, app)
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+/// Minimal shared settings (schema v1). Parsed by hand from a tiny TOML
+/// subset to avoid a dependency; unknown/invalid values fall back to
+/// defaults and never prevent startup. Location (per-user, reversible —
+/// delete the file to reset): %APPDATA%\MACWIN\settings.toml
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub version: u32,
+    pub animations_enabled: bool,
+    pub top_bar_height_design_px: i32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            animations_enabled: false,
+            top_bar_height_design_px: TOP_BAR_HEIGHT_DESIGN_PX,
+        }
+    }
+}
+
+pub fn parse_settings(text: &str) -> Settings {
+    // Schema gate: version must be present and exactly 1. Missing,
+    // malformed or unsupported version -> full defaults; values from an
+    // unknown schema are never applied.
+    let version_ok = text.lines().any(|line| {
+        let line = line.trim();
+        match line.split_once('=') {
+            Some((k, v)) => k.trim() == "version" && v.trim().trim_matches('"') == "1",
+            None => false,
+        }
+    });
+    if !version_ok {
+        return Settings::default();
+    }
+    let mut s = Settings::default();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('[') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim().trim_matches('"'));
+        match key {
+            "version" => {
+                if let Ok(v) = value.parse() {
+                    s.version = v;
+                }
+            }
+            "animations_enabled" => match value {
+                "true" => s.animations_enabled = true,
+                "false" => s.animations_enabled = false,
+                _ => {}
+            },
+            "top_bar_height_design_px" => {
+                if let Ok(v) = value.parse::<i32>() {
+                    if (16..=96).contains(&v) {
+                        s.top_bar_height_design_px = v;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod phase35_tests {
+    use super::*;
+
+    #[test]
+    fn settings_defaults_and_invalid_fallback() {
+        assert_eq!(parse_settings(""), Settings::default());
+        assert_eq!(parse_settings("garbage\n===\n"), Settings::default());
+        let s = parse_settings(
+            "version = 1\nanimations_enabled = true\ntop_bar_height_design_px = 40\n",
+        );
+        assert!(s.animations_enabled);
+        assert_eq!(s.top_bar_height_design_px, 40);
+        // Out-of-range height ignored, default kept.
+        let s = parse_settings("top_bar_height_design_px = 9999\n");
+        assert_eq!(s.top_bar_height_design_px, TOP_BAR_HEIGHT_DESIGN_PX);
+    }
+
+    #[test]
+    fn settings_unsupported_or_malformed_version_uses_defaults() {
+        // Unsupported future version: values not applied.
+        let s = parse_settings(
+            "version = 2\nanimations_enabled = true\ntop_bar_height_design_px = 40\n",
+        );
+        assert_eq!(s, Settings::default());
+        // Malformed version.
+        let s = parse_settings("version = abc\nanimations_enabled = true\n");
+        assert_eq!(s, Settings::default());
+        // Missing version.
+        let s = parse_settings("animations_enabled = true\ntop_bar_height_design_px = 40\n");
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn app_discovery_candidates_and_missing() {
+        let dir = std::path::Path::new("/nonexistent-macwin");
+        let app = &REGISTERED_APPS[0];
+        let c = app_candidates(dir, app);
+        assert_eq!(c.len(), 2);
+        assert!(c[0].ends_with("macwin-files.exe"));
+        assert_eq!(resolve_app(dir, app), None);
+    }
+
+    #[test]
+    fn registered_ids_unique() {
+        let mut ids: Vec<_> = REGISTERED_APPS.iter().map(|a| a.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), REGISTERED_APPS.len());
+    }
+}
