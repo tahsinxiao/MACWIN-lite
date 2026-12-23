@@ -37,8 +37,8 @@ mod windows_app {
     use std::sync::Mutex;
 
     use macwin_core::{
-        dock_width, format_battery, format_log_line, scale_for_dpi, search_apps, AppEntry,
-        DesktopConfig, LaunchRequest, LogLevel, TimeOfDay,
+        dedup_apps, dock_hit_test, dock_width, format_battery, format_log_line, scale_for_dpi,
+        search_apps, AppEntry, DesktopConfig, LaunchRequest, LogLevel, TimeOfDay,
     };
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -58,9 +58,10 @@ mod windows_app {
         GetForegroundWindow, GetMessageW, GetWindowTextW, KillTimer, LoadCursorW, PostQuitMessage,
         RegisterClassW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
         SystemParametersInfoW, TranslateMessage, HWND_TOPMOST, IDC_ARROW, MINMAXINFO, MSG,
-        SPI_GETWORKAREA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNORMAL, WM_CHAR, WM_CLOSE, WM_DESTROY,
-        WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT,
-        WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        SPI_GETWORKAREA, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WM_CHAR,
+        WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_KEYDOWN,
+        WM_LBUTTONDOWN, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_POPUP,
     };
 
     const TIMER_CLOCK: usize = 1;
@@ -78,6 +79,7 @@ mod windows_app {
         apps_scanned: bool,
         query: String,
         selected: usize,
+        prev_foreground: HWND,
     }
     // HWND is a raw pointer; State is only touched on the UI thread.
     unsafe impl Send for State {}
@@ -90,6 +92,7 @@ mod windows_app {
         apps_scanned: false,
         query: String::new(),
         selected: 0,
+        prev_foreground: null_mut(),
     });
 
     const PINNED: [(&str, &str); 5] = [
@@ -231,7 +234,7 @@ mod windows_app {
             collect_shortcuts(&root, 0, &mut apps);
         }
         apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        apps.dedup_by(|a, b| a.name == b.name);
+        dedup_apps(&mut apps);
         apps
     }
 
@@ -337,7 +340,7 @@ mod windows_app {
                 instance,
                 &bar_class,
                 "MACWIN Lite",
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 area.left,
                 area.top,
                 area.right - area.left,
@@ -349,7 +352,7 @@ mod windows_app {
                 instance,
                 &dock_class,
                 "MACWIN Dock",
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 area.left + (area.right - area.left - dock_w) / 2,
                 area.bottom - dock_h - scale_for_dpi(8, 96),
                 dock_w,
@@ -386,8 +389,11 @@ mod windows_app {
             if SetTimer(bar, TIMER_CLOCK, 1000, None) == 0 {
                 log(LogLevel::Warn, "SetTimer failed; clock will not refresh");
             }
-            ShowWindow(bar, SW_SHOWNORMAL);
-            ShowWindow(dock, SW_SHOWNORMAL);
+            // Non-activating: bar/dock must never steal foreground, or
+            // GetForegroundWindow would report MACWIN itself as the
+            // active application. Panels still activate for keyboard.
+            ShowWindow(bar, SW_SHOWNOACTIVATE);
+            ShowWindow(dock, SW_SHOWNOACTIVATE);
             // Launcher/control stay hidden until invoked.
 
             let mut msg: MSG = std::mem::zeroed();
@@ -406,15 +412,64 @@ mod windows_app {
         }
     }
 
+    /// Recompute bar/dock geometry from the current work area and DPI.
+    /// Panels keep their size; multi-monitor bars remain a documented
+    /// limitation (primary work area only).
+    fn layout_windows() {
+        let (bar, dock) = {
+            let st = STATE.lock().unwrap();
+            (st.bar, st.dock)
+        };
+        if bar.is_null() || dock.is_null() {
+            return;
+        }
+        let area = work_area();
+        unsafe {
+            let dpi = GetDpiForWindow(bar);
+            let bar_h = scale_for_dpi(DesktopConfig::default().top_bar_height_design_px, dpi);
+            SetWindowPos(
+                bar,
+                HWND_TOPMOST,
+                area.left,
+                area.top,
+                area.right - area.left,
+                bar_h,
+                SWP_NOACTIVATE,
+            );
+            let dock_w = dock_width(PINNED.len(), 56, 8, dpi);
+            let dock_h = scale_for_dpi(64, dpi);
+            SetWindowPos(
+                dock,
+                HWND_TOPMOST,
+                area.left + (area.right - area.left - dock_w) / 2,
+                area.bottom - dock_h - scale_for_dpi(8, dpi),
+                dock_w,
+                dock_h,
+                SWP_NOACTIVATE,
+            );
+            InvalidateRect(dock, null_mut(), 1);
+        }
+    }
+
     fn toggle_panel(which: HWND) {
         unsafe {
             // ShowWindow return tells previous visibility; use it as toggle.
             let was_visible = ShowWindow(which, SW_HIDE) != 0;
-            if !was_visible {
+            if was_visible {
+                restore_foreground();
+            } else {
+                STATE.lock().unwrap().prev_foreground = GetForegroundWindow();
                 ShowWindow(which, SW_SHOWNORMAL);
                 SetForegroundWindow(which);
                 InvalidateRect(which, null_mut(), 1);
             }
+        }
+    }
+
+    fn restore_foreground() {
+        let prev = STATE.lock().unwrap().prev_foreground;
+        if !prev.is_null() {
+            unsafe { SetForegroundWindow(prev) };
         }
     }
 
@@ -450,7 +505,12 @@ mod windows_app {
 
     unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
-            WM_TIMER | WM_DISPLAYCHANGE => {
+            WM_TIMER => {
+                InvalidateRect(hwnd, null_mut(), 1);
+                0
+            }
+            WM_DISPLAYCHANGE => {
+                layout_windows();
                 InvalidateRect(hwnd, null_mut(), 1);
                 0
             }
@@ -524,6 +584,15 @@ mod windows_app {
             }
             WM_DESTROY => {
                 KillTimer(hwnd, TIMER_CLOCK);
+                let (dock, launcher, control) = {
+                    let st = STATE.lock().unwrap();
+                    (st.dock, st.launcher, st.control)
+                };
+                for w in [dock, launcher, control] {
+                    if !w.is_null() {
+                        DestroyWindow(w);
+                    }
+                }
                 PostQuitMessage(0);
                 0
             }
@@ -556,7 +625,9 @@ mod windows_app {
                 let dpi = GetDpiForWindow(hwnd);
                 let item = scale_for_dpi(56, dpi);
                 let gap = scale_for_dpi(8, dpi);
-                let idx = ((x - gap) / (item + gap)).max(0) as usize;
+                let Some(idx) = dock_hit_test(x, item, gap, PINNED.len()) else {
+                    return 0; // gap/outside click: ignore
+                };
                 if let Some((name, target)) = PINNED.get(idx) {
                     if *name == "Apps" {
                         let launcher = {
@@ -658,6 +729,7 @@ mod windows_app {
                 if let Some((_, target)) = CONTROL_SHORTCUTS.get(idx) {
                     launch(target);
                     ShowWindow(hwnd, SW_HIDE);
+                    restore_foreground();
                 }
                 0
             }
@@ -684,6 +756,7 @@ mod windows_app {
                     // Virtual-key codes (WinUser.h): ESC, DOWN, UP, RETURN
                     0x1B => {
                         ShowWindow(hwnd, SW_HIDE);
+                        restore_foreground();
                     }
                     0x28 => {
                         let mut st = STATE.lock().unwrap();
