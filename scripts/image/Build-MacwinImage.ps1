@@ -41,6 +41,11 @@ if ($SelfTest) {
     if ($bd -ne '2#p0,e,b"C:\MACWIN\iso-source\boot\etfsboot.com"#pEF,e,b"C:\MACWIN\iso-source\efi\microsoft\boot\efisys.bin"') {
         throw "BootData mismatch: $bd"
     }
+    $bdSpaces = Get-BootData 'C:\MACWIN Build\iso source'
+    if ($bdSpaces -ne '2#p0,e,b"C:\MACWIN Build\iso source\boot\etfsboot.com"#pEF,e,b"C:\MACWIN Build\iso source\efi\microsoft\boot\efisys.bin"') {
+        throw "BootData spaces mismatch: $bdSpaces"
+    }
+    if ($bd.Contains('\"')) { throw 'BootData contains literal backslash-quote' }
     if (-not (Test-RemovalMatch 'Microsoft.BingNews_1.0_x64__8wekyb3d8bbwe' 'Microsoft.BingNews')) { throw 'match failed' }
     if (Test-RemovalMatch 'Microsoft.WindowsStore_1.0' 'Microsoft.BingNews') { throw 'false match' }
     $m = Get-Content $Manifest -Raw | ConvertFrom-Json
@@ -106,6 +111,12 @@ function Invoke-Dism([string[]]$DismArgs) {
 
 $mounted = $false
 $removed = @()
+$wimBackup = $null
+if ($Apply) {
+    $wimBackup = "$wim.bak-$stamp"
+    Log "Backing up working WIM -> $wimBackup (restore: Copy-Item '$wimBackup' '$wim' -Force)"
+    Copy-Item $wim $wimBackup
+}
 try {
     if (-not $Apply) {
         Log 'PLAN: mount install.wim, inventory, deprovision:'
@@ -157,6 +168,7 @@ try {
     $mounted = $false
 } catch {
     Log "ERROR: $_"
+    if ($wimBackup) { Log "Working-WIM backup preserved: $wimBackup (restore: Copy-Item '$wimBackup' '$wim' -Force)" }
     if ($mounted) {
         Log 'Rollback: discard-unmount; install-base.wim untouched.'
         & dism.exe /Unmount-Wim /MountDir:$mount /Discard
@@ -177,7 +189,7 @@ if ($MakeIso) {
     $bootData = Get-BootData $isoSrc
     Log "oscdimg -bootdata:$bootData -> $iso"
     & oscdimg.exe -m -o -u2 -udfver102 "-bootdata:$bootData" $isoSrc $iso
-    if ($LASTEXITCODE -ne 0) { throw "oscdimg failed ($LASTEXITCODE); staged WIM left in place, backup preserved" }
+    if ($LASTEXITCODE -ne 0) { throw "oscdimg failed ($LASTEXITCODE); staged WIM left in place, backups preserved: $wimBackup" }
     Log "ISO created: $iso (NOT boot-tested yet)"
 }
 Log 'Done.'
