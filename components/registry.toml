@@ -1,0 +1,113 @@
+# MACWIN Lite component evaluation registry
+#
+# Verdicts: ADOPT | MODIFY | DEVELOP | KEEP_DEFAULT | REJECT | UNDECIDED
+# Only components passing every gate in docs/decisions/0004 may enter a
+# release manifest. UNDECIDED components are candidates, not commitments.
+# Evidence recorded 2026-12-23 from public repository pages; no component
+# has been runtime-tested by this project yet.
+
+[[component]]
+name = "WinUtil"
+role = "Windows configuration and debloat reference"
+source = "https://github.com/ChrisTitusTech/winutil"
+license = "MIT"
+verdict = "UNDECIDED"
+intended_use = "Reference only: study which tweaks exist, then write our own documented, reversible manifests."
+evidence = [
+  "Mature project: created 2022-04-28, ~68.9k stars, 1,826 commits, 50 releases (checked 2026-12-23).",
+  "Presets: Standard (balanced), Minimal, Advanced (deep tweaks).",
+  "Normal usage runs a remote PowerShell script as Administrator; that delivery method is prohibited in MACWIN Lite (ADR-0003).",
+]
+risks = [
+  "Advanced tweaks may conflict with ADR-0003; each tweak needs individual review.",
+  "PowerShell implementation is not reused; behaviour must be reimplemented and retested.",
+]
+next_step = "Catalogue Standard-preset tweaks; classify each against ADR-0003."
+
+[[component]]
+name = "WinRust"
+role = "Candidate Rust shell and utility replacements (bar, search, file manager, task manager, settings, notepad)"
+source = "https://github.com/HuhDept/WinRust"
+license = "Apache-2.0 / MIT (both license files present; verify which applies per component)"
+verdict = "UNDECIDED"
+intended_use = "Inspect components individually as candidates. Not adopted as foundation; not the designated shell owner (ADR-0002)."
+evidence = [
+  "Created 2026-11-17; ~9.2k stars, 878 commits, 28 releases (checked 2026-12-23). Very young, fast-moving.",
+  "Upstream warns: turns off Windows Search, hides taskbar, can turn off Explorer as shell; unsigned exe triggers SmartScreen; try in VM first.",
+  "Upstream claims 46 MB shell memory vs 366 MB Explorer; not verified by us.",
+  "Repository carries an AI-training refusal notice; reconcile with license files before any code reuse.",
+]
+risks = [
+  "Shell/Search replacement conflicts with ADR-0003 until recovery is tested in VM.",
+  "Unsigned installer; antivirus false positives reported upstream.",
+  "Auto-update scheduled task running as SYSTEM needs security review.",
+]
+next_step = "VM evaluation of individual non-shell components first; shell components last."
+
+[[component]]
+name = "PixelPerch"
+role = "Candidate Dynamic Island + glass dock (taskbar replacement option)"
+source = "https://github.com/Rover1218/PixelPerch"
+license = "MIT"
+verdict = "UNDECIDED"
+intended_use = "Candidate dock/island component. Not the designated shell owner (ADR-0002)."
+evidence = [
+  "Created 2026-12-07; ~2.0k stars, 548 commits, 16 releases (checked 2026-12-23). Youngest candidate.",
+  "Upstream claims ~3 MB download, 15-40 MB RAM; portable mode available; does not replace Explorer.",
+  "Windows 11/10, x64 and ARM64; free on GitHub, paid signed Microsoft Store build.",
+]
+risks = [
+  "Notification access installs a self-signed package certificate into Trusted People; needs security review.",
+  "Unsigned GitHub build triggers SmartScreen; Smart App Control may block it.",
+  "Overlaps WinRust bar/search roles; only one shell owner allowed.",
+]
+next_step = "VM evaluation: RAM/CPU, dock behaviour, certificate step, uninstall cleanliness."
+
+[[component]]
+name = "rustyfiles (provisional identification)"
+role = "Candidate file manager"
+source = "https://github.com/gelenmedya/rustyfiles"
+license = "MIT (per secondary sources; verify in repository)"
+verdict = "UNDECIDED"
+intended_use = "File-manager candidate only, pending independent verification of identity, source and license."
+evidence = [
+  "Maintainer-supplied URL github.com/robin-hu/rusty-files returned 404 on 2026-12-23.",
+  "gelenmedya/rustyfiles matches the described project: Rust file manager, tabs, dual panes, archives as folders, Space preview.",
+  "Created 2026-11-07; ~19.1k stars, 1,322 open issues (checked 2026-12-23). High churn.",
+  "Secondary sources report ~50 MB unsigned Windows installer, GPUI GPU-drawn UI, MIT license.",
+]
+risks = [
+  "Identity not yet independently verified; look-alike sites/repos reported by secondary sources. Download only from the verified repository.",
+  "GPU-drawn UI and drive name-index may be heavy on older integrated graphics/HDD target hardware.",
+  "Unsigned installer; Defender false positives reported.",
+]
+next_step = "Verify repository, license file and release provenance; then VM test on target-class hardware profile."
+
+[[component]]
+name = "Rustyard"
+role = "Discovery catalog for Rust applications"
+source = "https://rustyard.store/"
+license = "Catalog service; each listed app keeps its own license"
+verdict = "UNDECIDED"
+intended_use = "Discovery only. Never an auto-installer and never a safety guarantee."
+evidence = [
+  "Lists 624 Rust apps for Windows/macOS/Linux (checked 2026-12-23).",
+  "Site states it checks where software comes from, not what it does; Rust/open-source does not imply safe.",
+]
+risks = [
+  "Catalog inclusion is not evaluation; every candidate still passes ADR-0004 gates.",
+]
+next_step = "Use to shortlist candidates per role (monitor, capture, settings, utilities)."
+
+[[component]]
+name = "Windows File Explorer"
+role = "Default file manager and shell"
+source = "Microsoft Windows 11 (user's legitimate installation)"
+license = "Microsoft proprietary"
+verdict = "KEEP_DEFAULT"
+intended_use = "Remains the shell and file manager until a replacement passes all ADR-0004 gates including tested recovery."
+evidence = [
+  "ADR-0002 and ADR-0003: no shell replacement before VM-tested recovery path.",
+]
+risks = []
+next_step = "Revisit only after Stage 2 VM evaluation."
