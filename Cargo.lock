@@ -15,6 +15,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "macwin-files"
+version = "0.1.0"
+dependencies = [
+ "macwin-core",
+ "windows-sys",
+]
+
+[[package]]
 name = "windows-sys"
 version = "0.59.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
