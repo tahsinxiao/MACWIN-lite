@@ -50,3 +50,20 @@ Idle 5 min after boot settle; 3 runs; report median+range. Note startup
 time (stopwatch) and disk activity (Task Manager) separately — measure.ps1
 captures working set/private/CPU time only, not disk or responsiveness.
 No benchmark values exist until this is run.
+
+## Field protocol (Acer Aspire E1-572, existing Tiny11 + tweaks + WinRust)
+Keep each stage's captures separate; estimates are not measurements.
+- A Baseline: before MACWIN starts —
+  `.\scripts\capture-validation.ps1 -OutputDir .\validation -Label baseline`
+  plus measure.ps1 on WinRust/explorer if present. Note taskbar/shell state.
+- B MACWIN alongside: launch desktop, repeat capture with
+  `-Label macwin-running`; run dock/launcher/Files/keyboard/DPI/battery
+  checks; measure macwin-desktop + macwin-files idle.
+- C MACWIN closed: capture `-Label after-close`; confirm Explorer and the
+  original environment (incl. WinRust) remain usable; note any residue.
+
+## WinRust coexistence (potential conflicts, none assumed)
+Shell ownership/Explorer interaction, taskbar visibility, focus stealing,
+startup overlap, combined resource use, recovery if either fails.
+Do not uninstall/disable/modify WinRust for this test. MACWIN remains an
+ordinary app; closing it must leave the prior environment intact.
