@@ -37,8 +37,9 @@ mod windows_app {
     use std::sync::Mutex;
 
     use macwin_core::{
-        dedup_apps, dock_hit_test, dock_width, format_battery, format_log_line, scale_for_dpi,
-        search_apps, AppEntry, DesktopConfig, LaunchRequest, LogLevel, TimeOfDay,
+        dedup_apps, dock_hit_test, dock_width, format_battery, format_log_line, parse_settings,
+        resolve_app, scale_for_dpi, search_apps, AppEntry, DesktopConfig, LaunchRequest, LogLevel,
+        Settings, TimeOfDay, REGISTERED_APPS,
     };
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -95,9 +96,10 @@ mod windows_app {
         prev_foreground: null_mut(),
     });
 
-    const PINNED: [(&str, &str); 5] = [
+    const PINNED: [(&str, &str); 6] = [
         ("Apps", ""), // opens launcher
         ("Files", "explorer.exe"),
+        ("MACWIN Files", "@macwin-files"), // registered app, discovered at runtime
         ("Notepad", "notepad.exe"),
         ("Calc", "calc.exe"),
         ("Settings", "ms-settings:"),
@@ -334,8 +336,8 @@ mod windows_app {
             let panel_class = register_class(instance, PANEL_CLASS, panel_proc)?;
 
             let area = work_area();
-            let cfg = DesktopConfig::default();
-            let bar_h = scale_for_dpi(cfg.top_bar_height_design_px, 96);
+            let _cfg = DesktopConfig::default();
+            let bar_h = scale_for_dpi(load_settings().top_bar_height_design_px, 96);
             let bar = create_window(
                 instance,
                 &bar_class,
@@ -449,6 +451,36 @@ mod windows_app {
             );
             InvalidateRect(dock, null_mut(), 1);
         }
+    }
+
+    fn registered_path(id: &str) -> Option<String> {
+        let app = REGISTERED_APPS.iter().find(|a| a.id == id)?;
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?;
+        resolve_app(dir, app).map(|p| p.to_string_lossy().into_owned())
+    }
+
+    fn launch_registered(id: &str) {
+        match registered_path(id) {
+            Some(path) => launch(&path),
+            None => log(
+                LogLevel::Warn,
+                "MACWIN Files not found next to desktop executable; build the workspace or place macwin-files.exe beside macwin-desktop.exe",
+            ),
+        }
+    }
+
+    fn load_settings() -> Settings {
+        // Per-user, reversible: delete %APPDATA%\MACWIN\settings.toml to reset.
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let path = std::path::PathBuf::from(appdata)
+                .join("MACWIN")
+                .join("settings.toml");
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                return parse_settings(&text);
+            }
+        }
+        Settings::default()
     }
 
     fn toggle_panel(which: HWND) {
@@ -634,6 +666,15 @@ mod windows_app {
                             let mut st = STATE.lock().unwrap();
                             if !st.apps_scanned {
                                 st.apps = scan_start_menu();
+                                for app in REGISTERED_APPS {
+                                    if let Some(path) = registered_path(app.id) {
+                                        st.apps.push(AppEntry {
+                                            name: app.name.to_string(),
+                                            target: path,
+                                        });
+                                    }
+                                }
+                                dedup_apps(&mut st.apps);
                                 st.apps_scanned = true;
                                 log(
                                     LogLevel::Info,
@@ -643,6 +684,8 @@ mod windows_app {
                             st.launcher
                         };
                         toggle_panel(launcher);
+                    } else if let Some(id) = target.strip_prefix('@') {
+                        launch_registered(id);
                     } else {
                         launch(target);
                     }
