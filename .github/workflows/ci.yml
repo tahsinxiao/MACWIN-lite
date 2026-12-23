@@ -3,7 +3,7 @@ name: MACWIN Lite CI
 
 on:
   push:
-    branches: [main, "phase-0/**"]
+  branches: ["**"]
   pull_request:
   workflow_dispatch:
 
