@@ -38,9 +38,9 @@ jobs:
           # Placeholder files only so preflight path checks can run;
           # this validates planning logic, NOT real servicing or ISO creation.
           New-Item -ItemType File -Force "$env:RUNNER_TEMP\macwin\install-base.wim","$env:RUNNER_TEMP\macwin\install.wim","$env:RUNNER_TEMP\macwin\iso-source\boot\etfsboot.com","$env:RUNNER_TEMP\macwin\iso-source\efi\microsoft\boot\efisys.bin" | Out-Null
-          $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe' -ErrorAction SilentlyContinue
-          if ($kit) { $env:PATH += ";$($kit.DirectoryName)" } else { Write-Host 'oscdimg not on hosted runner; dry-run preflight will report it (expected limitation)' }
-          .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" -MakeIso 2>&1 |
+          # Hosted runner has no ADK/oscdimg: dry-run without -MakeIso.
+          # ISO preflight/generation is Acer BUILD-only, not validated here.
+          .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" 2>&1 |
             Tee-Object -Append validate.log
       - name: Upload validation logs
         if: always()
