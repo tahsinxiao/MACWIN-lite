@@ -1,0 +1,9 @@
+[package]
+name = "macwin-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Platform-independent core logic for MACWIN Lite desktop components"
+# License intentionally unset: project licensing decision pending (Phase 0).
+
+[dependencies]
