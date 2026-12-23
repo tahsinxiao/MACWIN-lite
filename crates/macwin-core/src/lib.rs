@@ -318,3 +318,74 @@ mod phase2_tests {
         assert_eq!(dock_width(4, 48, 8, 192), 2 * (4 * 48 + 5 * 8));
     }
 }
+
+/// Dock hit-testing: returns the item index only when `x` falls inside an
+/// item's bounds. Clicks in gaps, before the first item, or past the last
+/// item return None (previously gap clicks mapped to the next item).
+pub fn dock_hit_test(x: i32, item_px: i32, gap_px: i32, count: usize) -> Option<usize> {
+    if item_px <= 0 || gap_px < 0 || count == 0 {
+        return None;
+    }
+    let stride = item_px + gap_px;
+    let rel = x - gap_px;
+    if rel < 0 {
+        return None;
+    }
+    let idx = (rel / stride) as usize;
+    if idx >= count {
+        return None;
+    }
+    let within = rel % stride;
+    if within >= item_px {
+        return None; // gap region
+    }
+    Some(idx)
+}
+
+/// Case-insensitive dedup by name, keeping the first entry. Start Menu
+/// scanning merges user + common folders where the same app often appears
+/// in both with different casing.
+pub fn dedup_apps(apps: &mut Vec<AppEntry>) {
+    let mut seen = std::collections::HashSet::new();
+    apps.retain(|a| seen.insert(a.name.to_lowercase()));
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn dock_hit_test_gaps_and_bounds() {
+        // item 56, gap 8, 5 items: item0 = [8,64), gap [64,72), item1 [72,128)
+        assert_eq!(dock_hit_test(0, 56, 8, 5), None);
+        assert_eq!(dock_hit_test(8, 56, 8, 5), Some(0));
+        assert_eq!(dock_hit_test(63, 56, 8, 5), Some(0));
+        assert_eq!(dock_hit_test(64, 56, 8, 5), None); // gap
+        assert_eq!(dock_hit_test(71, 56, 8, 5), None); // gap
+        assert_eq!(dock_hit_test(72, 56, 8, 5), Some(1));
+        assert_eq!(dock_hit_test(10_000, 56, 8, 5), None);
+        assert_eq!(dock_hit_test(-5, 56, 8, 5), None);
+        assert_eq!(dock_hit_test(10, 56, 8, 0), None);
+    }
+
+    #[test]
+    fn dedup_is_case_insensitive() {
+        let mut apps = vec![
+            AppEntry {
+                name: "Notepad".into(),
+                target: "a.lnk".into(),
+            },
+            AppEntry {
+                name: "notepad".into(),
+                target: "b.lnk".into(),
+            },
+            AppEntry {
+                name: "Calc".into(),
+                target: "c.lnk".into(),
+            },
+        ];
+        dedup_apps(&mut apps);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].target, "a.lnk");
+    }
+}
