@@ -225,3 +225,167 @@ mod hardening_tests {
         assert!(LaunchRequest::new("a\0b").is_err());
     }
 }
+
+/// An installed application entry for the launcher. `target` is a path or
+/// shell target validated through LaunchRequest before launching.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppEntry {
+    pub name: String,
+    pub target: String,
+}
+
+/// Case-insensitive substring search over app names. Empty query returns all.
+/// Results keep input order (caller sorts once at scan time); no allocation
+/// beyond the result vector. Called per keystroke over a cached list — never
+/// rescans the filesystem.
+pub fn search_apps<'a>(apps: &'a [AppEntry], query: &str) -> Vec<&'a AppEntry> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return apps.iter().collect();
+    }
+    apps.iter()
+        .filter(|a| a.name.to_lowercase().contains(&q))
+        .collect()
+}
+
+/// Battery indicator text. `percent` is None when Windows reports unknown
+/// (255) or no battery (desktop). Never invent a value.
+pub fn format_battery(percent: Option<u8>, charging: bool) -> String {
+    match percent {
+        Some(p) if p <= 100 => {
+            if charging {
+                format!("Battery {p}% (charging)")
+            } else {
+                format!("Battery {p}%")
+            }
+        }
+        _ => "Battery —".to_string(),
+    }
+}
+
+/// Dock layout: total width for `count` items at a given DPI.
+pub fn dock_width(count: usize, item_design_px: i32, gap_design_px: i32, dpi: u32) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    let item = scale_for_dpi(item_design_px, dpi);
+    let gap = scale_for_dpi(gap_design_px, dpi);
+    count as i32 * item + (count as i32 + 1) * gap
+}
+
+#[cfg(test)]
+mod phase2_tests {
+    use super::*;
+
+    fn apps() -> Vec<AppEntry> {
+        vec![
+            AppEntry {
+                name: "Notepad".into(),
+                target: "notepad.exe".into(),
+            },
+            AppEntry {
+                name: "Calculator".into(),
+                target: "calc.exe".into(),
+            },
+            AppEntry {
+                name: "Notes".into(),
+                target: "notes.exe".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn search_filters_case_insensitively() {
+        let a = apps();
+        assert_eq!(search_apps(&a, "note").len(), 2);
+        assert_eq!(search_apps(&a, "CALC").len(), 1);
+        assert_eq!(search_apps(&a, "").len(), 3);
+        assert_eq!(search_apps(&a, "zzz").len(), 0);
+    }
+
+    #[test]
+    fn battery_never_invents_value() {
+        assert_eq!(format_battery(Some(80), false), "Battery 80%");
+        assert_eq!(format_battery(Some(80), true), "Battery 80% (charging)");
+        assert_eq!(format_battery(None, false), "Battery —");
+        assert_eq!(format_battery(Some(255), false), "Battery —");
+    }
+
+    #[test]
+    fn dock_width_scales() {
+        assert_eq!(dock_width(0, 48, 8, 96), 0);
+        assert_eq!(dock_width(4, 48, 8, 96), 4 * 48 + 5 * 8);
+        assert_eq!(dock_width(4, 48, 8, 192), 2 * (4 * 48 + 5 * 8));
+    }
+}
+
+/// Dock hit-testing: returns the item index only when `x` falls inside an
+/// item's bounds. Clicks in gaps, before the first item, or past the last
+/// item return None (previously gap clicks mapped to the next item).
+pub fn dock_hit_test(x: i32, item_px: i32, gap_px: i32, count: usize) -> Option<usize> {
+    if item_px <= 0 || gap_px < 0 || count == 0 {
+        return None;
+    }
+    let stride = item_px + gap_px;
+    let rel = x - gap_px;
+    if rel < 0 {
+        return None;
+    }
+    let idx = (rel / stride) as usize;
+    if idx >= count {
+        return None;
+    }
+    let within = rel % stride;
+    if within >= item_px {
+        return None; // gap region
+    }
+    Some(idx)
+}
+
+/// Case-insensitive dedup by name, keeping the first entry. Start Menu
+/// scanning merges user + common folders where the same app often appears
+/// in both with different casing.
+pub fn dedup_apps(apps: &mut Vec<AppEntry>) {
+    let mut seen = std::collections::HashSet::new();
+    apps.retain(|a| seen.insert(a.name.to_lowercase()));
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn dock_hit_test_gaps_and_bounds() {
+        // item 56, gap 8, 5 items: item0 = [8,64), gap [64,72), item1 [72,128)
+        assert_eq!(dock_hit_test(0, 56, 8, 5), None);
+        assert_eq!(dock_hit_test(8, 56, 8, 5), Some(0));
+        assert_eq!(dock_hit_test(63, 56, 8, 5), Some(0));
+        assert_eq!(dock_hit_test(64, 56, 8, 5), None); // gap
+        assert_eq!(dock_hit_test(71, 56, 8, 5), None); // gap
+        assert_eq!(dock_hit_test(72, 56, 8, 5), Some(1));
+        assert_eq!(dock_hit_test(10_000, 56, 8, 5), None);
+        assert_eq!(dock_hit_test(-5, 56, 8, 5), None);
+        assert_eq!(dock_hit_test(10, 56, 8, 0), None);
+    }
+
+    #[test]
+    fn dedup_is_case_insensitive() {
+        let mut apps = vec![
+            AppEntry {
+                name: "Notepad".into(),
+                target: "a.lnk".into(),
+            },
+            AppEntry {
+                name: "notepad".into(),
+                target: "b.lnk".into(),
+            },
+            AppEntry {
+                name: "Calc".into(),
+                target: "c.lnk".into(),
+            },
+        ];
+        dedup_apps(&mut apps);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].target, "a.lnk");
+    }
+}
