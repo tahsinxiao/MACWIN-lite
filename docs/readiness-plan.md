@@ -32,3 +32,8 @@ decision (project LICENSE still pending — required before first release).
 3 → 3.5 → 4 → 5. Biggest risks: unverified GUI/hardware behavior
 (mitigate: checklist testing before Phase 3 scope grows), licensing,
 candidate components remaining UNDECIDED until VM evidence exists.
+
+Phase 4.0 design complete (docs/profile-architecture.md,
+windows-component-classification.md, profile-tweak-evidence-register.md,
+profile-validation-and-rollback.md). Implementation waits for physical
+Windows validation on the Acer Aspire E1-572 and licensing decision.
