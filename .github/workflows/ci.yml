@@ -1,0 +1,42 @@
+
+name: MACWIN Lite CI
+
+on:
+  push:
+    branches: [main, "phase-0/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate component registry
+        shell: pwsh
+        run: |
+          $python = Get-Command python -ErrorAction SilentlyContinue
+          if (-not $python) {
+            throw "Python is required for TOML validation."
+          }
+          python -c "import tomllib; tomllib.load(open('components/registry.toml', 'rb')); print('Registry TOML: OK')"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check Rust workspace
+        shell: pwsh
+        run: |
+          if (Test-Path Cargo.toml) {
+            cargo fmt --all -- --check
+            cargo test --workspace
+            cargo build --workspace --release
+          } else {
+            Write-Host "No Cargo workspace yet. Rust checks will activate in Phase 1."
+          }
