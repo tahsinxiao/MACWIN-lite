@@ -23,7 +23,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: SelfTest (no Apply; does not prove DISM/ISO)
         shell: powershell
         run: .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" -SelfTest
@@ -31,8 +31,8 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\macwin\iso-source\boot","$env:RUNNER_TEMP\macwin\iso-source\efi\microsoft\boot","$env:RUNNER_TEMP\macwin\iso-source\sources" | Out-Null
-          # Placeholder files only so preflight path checks can run;
-          # this validates planning logic, NOT real servicing or ISO creation.
+          # Placeholder files only: this is workflow/script plumbing validation
+          # only — NOT source-image validation, NOT proof of DISM/ISO capability.
           New-Item -ItemType File -Force "$env:RUNNER_TEMP\macwin\install-base.wim","$env:RUNNER_TEMP\macwin\install.wim","$env:RUNNER_TEMP\macwin\iso-source\boot\etfsboot.com","$env:RUNNER_TEMP\macwin\iso-source\efi\microsoft\boot\efisys.bin" | Out-Null
           $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe' -ErrorAction SilentlyContinue
           if ($kit) { $env:PATH += ";$($kit.DirectoryName)" } else { Write-Host 'oscdimg not on hosted runner; dry-run preflight will report it (expected limitation)' }
@@ -40,7 +40,7 @@ jobs:
             Tee-Object validate.log
       - name: Upload validation logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: validate-logs
           path: validate.log
@@ -50,7 +50,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, macwin-builder]
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Preflight (fail closed)
         shell: powershell
         run: |
@@ -82,7 +82,7 @@ jobs:
           }
       - name: Upload logs only
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-logs
           path: |
