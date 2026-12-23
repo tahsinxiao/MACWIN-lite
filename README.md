@@ -70,3 +70,12 @@ roadmap, component evaluation and licensing registries, and CI scaffolding.
 Project license to be decided by the maintainer before first release.
 Third-party components keep their own licenses; see
 `docs/third-party-licenses.md`.
+
+## Current status (Phase 2.5, 2026-12-23)
+
+Implemented: top bar, dock, launcher, control-center shortcuts in one
+Rust/Win32 process; Explorer remains the shell. CI-verified: formatting,
+unit tests, release build, startup smoke test on windows-latest.
+**Not yet verified:** GUI appearance/behavior, DPI/multi-monitor, and
+performance on target hardware — see docs/windows-testing-checklist.md.
+No performance figures are claimed. Next: docs/readiness-plan.md.

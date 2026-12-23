@@ -21,3 +21,15 @@ observed under recorded conditions.
 Order of testing: VM first, then spare/physical target-class hardware.
 Verify after each profile: Defender, Windows Update, UAC, drivers,
 networking, audio, recovery/restore points, and per-component rollback.
+
+## Verification status (Phase 2.5)
+
+| Level | Status |
+|---|---|
+| Implemented in source | Top bar, dock, launcher, control center |
+| Verified by automated CI | fmt, 12 unit tests, release build, 3s startup smoke on windows-latest |
+| Verified on real Windows GUI/hardware | Nothing yet |
+| Not yet verified | Appearance, focus, DPI/multi-monitor, idle RAM/CPU, HDD behavior |
+
+Manual checklist: docs/windows-testing-checklist.md. CI smoke is startup
+proof only, not GUI correctness.
