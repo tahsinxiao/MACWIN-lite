@@ -11,4 +11,8 @@ if ($errors.Count -gt 0) {
     $errors | ForEach-Object { Write-Error $_.Message }
     throw "PowerShell syntax validation failed: $engine"
 }
-Write-Host "PowerShell syntax OK: $engine"
+$bytes = [System.IO.File]::ReadAllBytes($engine)
+if ($bytes | Where-Object { $_ -gt 127 }) {
+    throw "Non-ASCII byte in $engine (Windows PowerShell 5.1 encoding safety)"
+}
+Write-Host "PowerShell syntax OK (ASCII-only): $engine"
