@@ -447,13 +447,15 @@ pub fn parse_settings(text: &str) -> Settings {
     // Schema gate: version must be present and exactly 1. Missing,
     // malformed or unsupported version -> full defaults; values from an
     // unknown schema are never applied.
-    let version_ok = text.lines().any(|line| {
-        let line = line.trim();
-        match line.split_once('=') {
-            Some((k, v)) => k.trim() == "version" && v.trim().trim_matches('"') == "1",
-            None => false,
-        }
-    });
+    // Exactly one version key, exactly "1": duplicate keys (e.g.
+    // version = 2 followed by version = 1) are malformed -> defaults.
+    let versions: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.trim().split_once('='))
+        .filter(|(k, _)| k.trim() == "version")
+        .map(|(_, v)| v.trim().trim_matches('"'))
+        .collect();
+    let version_ok = versions == ["1"];
     if !version_ok {
         return Settings::default();
     }
@@ -521,6 +523,14 @@ mod phase35_tests {
         assert_eq!(s, Settings::default());
         // Missing version.
         let s = parse_settings("animations_enabled = true\ntop_bar_height_design_px = 40\n");
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn settings_duplicate_version_key_uses_defaults() {
+        let s = parse_settings("version = 2\nversion = 1\nanimations_enabled = true\n");
+        assert_eq!(s, Settings::default());
+        let s = parse_settings("version = 1\nversion = 1\nanimations_enabled = true\n");
         assert_eq!(s, Settings::default());
     }
 
