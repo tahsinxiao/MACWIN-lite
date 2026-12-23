@@ -1,0 +1,92 @@
+# MACWIN Ultra Lite remote ISO build.
+# PREPARE-ONLY: copy to .github/workflows/build-iso.yml via GitHub UI
+# (Muse GitHub App lacks workflows permission). workflow_dispatch only;
+# no pull_request / pull_request_target path to the self-hosted runner.
+name: build-iso
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: VALIDATE (hosted, no Apply) or BUILD (Acer self-hosted)
+        type: choice
+        options: [VALIDATE, BUILD]
+        required: true
+      confirmation:
+        description: BUILD only — type CONFIRM_BUILD exactly
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: inputs.mode == 'VALIDATE'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: SelfTest (no Apply; does not prove DISM/ISO)
+        shell: powershell
+        run: .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" -SelfTest
+      - name: Dry-run plan (no Apply)
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\macwin\iso-source\boot","$env:RUNNER_TEMP\macwin\iso-source\efi\microsoft\boot","$env:RUNNER_TEMP\macwin\iso-source\sources" | Out-Null
+          # Placeholder files only so preflight path checks can run;
+          # this validates planning logic, NOT real servicing or ISO creation.
+          New-Item -ItemType File -Force "$env:RUNNER_TEMP\macwin\install-base.wim","$env:RUNNER_TEMP\macwin\install.wim","$env:RUNNER_TEMP\macwin\iso-source\boot\etfsboot.com","$env:RUNNER_TEMP\macwin\iso-source\efi\microsoft\boot\efisys.bin" | Out-Null
+          $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe' -ErrorAction SilentlyContinue
+          if ($kit) { $env:PATH += ";$($kit.DirectoryName)" } else { Write-Host 'oscdimg not on hosted runner; dry-run preflight will report it (expected limitation)' }
+          .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" -MakeIso 2>&1 |
+            Tee-Object validate.log
+      - name: Upload validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validate-logs
+          path: validate.log
+          if-no-files-found: ignore
+  build:
+    if: inputs.mode == 'BUILD' && inputs.confirmation == 'CONFIRM_BUILD' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, macwin-builder]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preflight (fail closed)
+        shell: powershell
+        run: |
+          $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          if (-not $admin) { throw 'Runner must run elevated' }
+          foreach ($p in 'C:\MACWIN\install-base.wim','C:\MACWIN\install.wim','C:\MACWIN\iso-source\boot\etfsboot.com','C:\MACWIN\iso-source\efi\microsoft\boot\efisys.bin','C:\MACWIN\iso-source\sources') {
+            if (-not (Test-Path $p)) { throw "Missing prerequisite: $p" }
+          }
+          if (-not (Get-Command oscdimg.exe -ErrorAction SilentlyContinue)) { throw 'oscdimg missing (ADK)' }
+          $free = (Get-PSDrive C).Free; $need = (Get-Item 'C:\MACWIN\install.wim').Length * 4
+          if ($free -lt $need) { throw "Insufficient disk: free $free need $need" }
+          if (Test-Path 'C:\MACWIN\MACWIN-UltraLite-v0.1.iso') { throw 'ISO exists; move/rename it manually first (no silent overwrite)' }
+      - name: SelfTest + dry-run
+        shell: powershell
+        run: |
+          .\scripts\image\Build-MacwinImage.ps1 -WorkDir 'C:\MACWIN' -SelfTest
+          .\scripts\image\Build-MacwinImage.ps1 -WorkDir 'C:\MACWIN' -MakeIso
+      - name: Apply + ISO (ISO stays on Acer, never uploaded)
+        shell: powershell
+        run: .\scripts\image\Build-MacwinImage.ps1 -WorkDir 'C:\MACWIN' -Apply -MakeIso
+      - name: ISO size + SHA-256 (metadata only)
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path 'C:\MACWIN\MACWIN-UltraLite-v0.1.iso') {
+            $iso = Get-Item 'C:\MACWIN\MACWIN-UltraLite-v0.1.iso'
+            "size=$($iso.Length)" | Out-File iso-metadata.txt
+            (Get-FileHash $iso.FullName -Algorithm SHA256).Hash | Out-File -Append iso-metadata.txt
+          }
+      - name: Upload logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            C:\MACWIN\logs\*.log
+            C:\MACWIN\logs\*.csv
+            iso-metadata.txt
+          if-no-files-found: ignore
