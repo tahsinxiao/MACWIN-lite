@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "name": "MACWIN Ultra Lite",
+  "version": "0.1",
+  "base": "Windows 11 Pro 23H2 (user-supplied licensed source)",
+  "keep": [
+    {"id": "defender", "reason": "security non-negotiable"},
+    {"id": "firewall", "reason": "security non-negotiable"},
+    {"id": "windows-update", "reason": "servicing/security"},
+    {"id": "uac", "reason": "account security"},
+    {"id": "networking", "reason": "essential function"},
+    {"id": "drivers", "reason": "hardware support, HD 4400 target"},
+    {"id": "store-dependencies", "reason": "app servicing dependencies"},
+    {"id": "winre", "reason": "recovery preservation"}
+  ],
+  "removeProvisionedApps": [
+    {"pattern": "Microsoft.BingNews", "reason": "consumer content, no dependency"},
+    {"pattern": "Microsoft.BingWeather", "reason": "consumer content"},
+    {"pattern": "Microsoft.GamingApp", "reason": "gaming consumer app, optional"},
+    {"pattern": "Microsoft.GetHelp", "reason": "consumer help app"},
+    {"pattern": "Microsoft.Getstarted", "reason": "consumer onboarding"},
+    {"pattern": "Microsoft.MicrosoftOfficeHub", "reason": "Office promo hub"},
+    {"pattern": "Microsoft.MicrosoftSolitaireCollection", "reason": "game"},
+    {"pattern": "Microsoft.People", "reason": "consumer app"},
+    {"pattern": "Microsoft.Todos", "reason": "consumer app"},
+    {"pattern": "Microsoft.WindowsFeedbackHub", "reason": "consumer feedback"},
+    {"pattern": "Microsoft.WindowsMaps", "reason": "consumer maps"},
+    {"pattern": "Microsoft.YourPhone", "reason": "phone companion, optional"},
+    {"pattern": "Microsoft.ZuneMusic", "reason": "consumer media"},
+    {"pattern": "Microsoft.ZuneVideo", "reason": "consumer media"},
+    {"pattern": "Clipchamp.Clipchamp", "reason": "consumer editor"},
+    {"pattern": "MicrosoftTeams", "reason": "consumer chat; Teams for work is separate"}
+  ],
+  "disableFeatures": [],
+  "registryTweaks": [
+    {"id": "visual-effects-performance", "hive": "default-user", "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects", "name": "VisualFXSetting", "type": "DWord", "value": 2, "rollback": "delete value or set 0", "reason": "less compositor work on HD 4400; UNMEASURED"},
+    {"id": "transparency-off", "hive": "default-user", "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "name": "EnableTransparency", "type": "DWord", "value": 0, "rollback": "set 1", "reason": "less compositor work; UNMEASURED"}
+  ],
+  "services": [],
+  "notes": "No service disabling in v0.1. Every removal is a provisioned-app deprovision (reinstallable from Store where available), not component-store stripping. Benefits UNMEASURED until Acer validation."
+}
