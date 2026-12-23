@@ -111,3 +111,7 @@ evidence = [
 ]
 risks = []
 next_step = "Revisit only after Stage 2 VM evaluation."
+
+# Phase 1 audit note (2026-12-23): source-level audits of PixelPerch,
+# WinRust and gelenmedya/rustyfiles are recorded in docs/candidate-audit.md.
+# All verdicts above remain UNDECIDED; no runtime testing performed yet.
