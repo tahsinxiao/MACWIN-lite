@@ -1,0 +1,15 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Local test artifacts (record results in docs/, not raw dumps)
+*.log
