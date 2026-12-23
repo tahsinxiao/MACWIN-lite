@@ -444,6 +444,19 @@ impl Default for Settings {
 }
 
 pub fn parse_settings(text: &str) -> Settings {
+    // Schema gate: version must be present and exactly 1. Missing,
+    // malformed or unsupported version -> full defaults; values from an
+    // unknown schema are never applied.
+    let version_ok = text.lines().any(|line| {
+        let line = line.trim();
+        match line.split_once('=') {
+            Some((k, v)) => k.trim() == "version" && v.trim().trim_matches('"') == "1",
+            None => false,
+        }
+    });
+    if !version_ok {
+        return Settings::default();
+    }
     let mut s = Settings::default();
     for line in text.lines() {
         let line = line.trim();
@@ -494,6 +507,21 @@ mod phase35_tests {
         // Out-of-range height ignored, default kept.
         let s = parse_settings("top_bar_height_design_px = 9999\n");
         assert_eq!(s.top_bar_height_design_px, TOP_BAR_HEIGHT_DESIGN_PX);
+    }
+
+    #[test]
+    fn settings_unsupported_or_malformed_version_uses_defaults() {
+        // Unsupported future version: values not applied.
+        let s = parse_settings(
+            "version = 2\nanimations_enabled = true\ntop_bar_height_design_px = 40\n",
+        );
+        assert_eq!(s, Settings::default());
+        // Malformed version.
+        let s = parse_settings("version = abc\nanimations_enabled = true\n");
+        assert_eq!(s, Settings::default());
+        // Missing version.
+        let s = parse_settings("animations_enabled = true\ntop_bar_height_design_px = 40\n");
+        assert_eq!(s, Settings::default());
     }
 
     #[test]
