@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/macwin-core",
     "desktop/macwin-desktop",
+    "apps/macwin-files",
 ]
 
 [workspace.package]
