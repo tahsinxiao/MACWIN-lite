@@ -8,7 +8,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [Parameter(Mandatory = $true)][string]$WorkDir,
+    [string]$WorkDir = 'C:\MACWIN',
     [string]$Manifest = "$PSScriptRoot\..\..\image\manifests\ultra-lite-v0.1.json",
     [int]$Index = 1,
     [switch]$Apply,
@@ -83,7 +83,7 @@ if ($Apply) {
         ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if (-not $admin) { throw 'Preflight: -Apply requires an elevated (Administrator) PowerShell.' }
     $free = (Get-PSDrive -Name (Split-Path $WorkDir -Qualifier).TrimEnd(':')).Free
-    $need = (Get-Item $wim).Length * 3
+    $need = (Get-Item $wim).Length * 4  # backup + mount scratch + staged copy + ISO
     if ($free -lt $need) { throw "Preflight: insufficient disk space (free $free, need ~$need)" }
     if ((Test-Path $mount) -and (Get-ChildItem $mount -Force | Select-Object -First 1)) {
         throw "Preflight: mount dir not empty (stale mount?): $mount — inspect, then dism /Cleanup-Wim"
