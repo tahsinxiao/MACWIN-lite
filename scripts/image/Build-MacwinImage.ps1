@@ -86,7 +86,7 @@ if ($Apply) {
     $need = (Get-Item $wim).Length * 4  # backup + mount scratch + staged copy + ISO
     if ($free -lt $need) { throw "Preflight: insufficient disk space (free $free, need ~$need)" }
     if ((Test-Path $mount) -and (Get-ChildItem $mount -Force | Select-Object -First 1)) {
-        throw "Preflight: mount dir not empty (stale mount?): $mount — inspect, then dism /Cleanup-Wim"
+        throw "Preflight: mount dir not empty (stale mount?): $mount -- inspect, then dism /Cleanup-Wim"
     }
 }
 if ($MakeIso) {
@@ -120,7 +120,7 @@ if ($Apply) {
 try {
     if (-not $Apply) {
         Log 'PLAN: mount install.wim, inventory, deprovision:'
-        $m.removeProvisionedApps | ForEach-Object { Log "  remove $($_.pattern) — $($_.reason)" }
+        $m.removeProvisionedApps | ForEach-Object { Log "  remove $($_.pattern) -- $($_.reason)" }
         $m.registryTweaks | ForEach-Object { Log "  tweak $($_.id) rollback: $($_.rollback)" }
         Log 'PLAN: commit, verify remount, stage to iso-source\sources (backup existing), oscdimg ISO.'
         Log 'Dry-run complete: nothing modified.'
