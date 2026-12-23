@@ -225,3 +225,96 @@ mod hardening_tests {
         assert!(LaunchRequest::new("a\0b").is_err());
     }
 }
+
+/// An installed application entry for the launcher. `target` is a path or
+/// shell target validated through LaunchRequest before launching.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppEntry {
+    pub name: String,
+    pub target: String,
+}
+
+/// Case-insensitive substring search over app names. Empty query returns all.
+/// Results keep input order (caller sorts once at scan time); no allocation
+/// beyond the result vector. Called per keystroke over a cached list — never
+/// rescans the filesystem.
+pub fn search_apps<'a>(apps: &'a [AppEntry], query: &str) -> Vec<&'a AppEntry> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return apps.iter().collect();
+    }
+    apps.iter()
+        .filter(|a| a.name.to_lowercase().contains(&q))
+        .collect()
+}
+
+/// Battery indicator text. `percent` is None when Windows reports unknown
+/// (255) or no battery (desktop). Never invent a value.
+pub fn format_battery(percent: Option<u8>, charging: bool) -> String {
+    match percent {
+        Some(p) if p <= 100 => {
+            if charging {
+                format!("Battery {p}% (charging)")
+            } else {
+                format!("Battery {p}%")
+            }
+        }
+        _ => "Battery —".to_string(),
+    }
+}
+
+/// Dock layout: total width for `count` items at a given DPI.
+pub fn dock_width(count: usize, item_design_px: i32, gap_design_px: i32, dpi: u32) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    let item = scale_for_dpi(item_design_px, dpi);
+    let gap = scale_for_dpi(gap_design_px, dpi);
+    count as i32 * item + (count as i32 + 1) * gap
+}
+
+#[cfg(test)]
+mod phase2_tests {
+    use super::*;
+
+    fn apps() -> Vec<AppEntry> {
+        vec![
+            AppEntry {
+                name: "Notepad".into(),
+                target: "notepad.exe".into(),
+            },
+            AppEntry {
+                name: "Calculator".into(),
+                target: "calc.exe".into(),
+            },
+            AppEntry {
+                name: "Notes".into(),
+                target: "notes.exe".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn search_filters_case_insensitively() {
+        let a = apps();
+        assert_eq!(search_apps(&a, "note").len(), 2);
+        assert_eq!(search_apps(&a, "CALC").len(), 1);
+        assert_eq!(search_apps(&a, "").len(), 3);
+        assert_eq!(search_apps(&a, "zzz").len(), 0);
+    }
+
+    #[test]
+    fn battery_never_invents_value() {
+        assert_eq!(format_battery(Some(80), false), "Battery 80%");
+        assert_eq!(format_battery(Some(80), true), "Battery 80% (charging)");
+        assert_eq!(format_battery(None, false), "Battery —");
+        assert_eq!(format_battery(Some(255), false), "Battery —");
+    }
+
+    #[test]
+    fn dock_width_scales() {
+        assert_eq!(dock_width(0, 48, 8, 96), 0);
+        assert_eq!(dock_width(4, 48, 8, 96), 4 * 48 + 5 * 8);
+        assert_eq!(dock_width(4, 48, 8, 192), 2 * (4 * 48 + 5 * 8));
+    }
+}
