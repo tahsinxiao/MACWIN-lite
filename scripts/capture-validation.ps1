@@ -12,7 +12,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$OutputDir,
-    [ValidateNotNullOrEmpty()][string]$Label = "capture"
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$Label = "capture"
 )
 
 function Safe($block) {

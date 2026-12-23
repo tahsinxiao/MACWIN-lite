@@ -79,3 +79,5 @@ unit tests, release build, startup smoke test on windows-latest.
 **Not yet verified:** GUI appearance/behavior, DPI/multi-monitor, and
 performance on target hardware — see docs/windows-testing-checklist.md.
 No performance figures are claimed. Next: docs/readiness-plan.md.
+
+Field validation: see docs/field-test-quickstart.md
