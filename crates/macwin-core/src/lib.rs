@@ -75,3 +75,153 @@ mod tests {
         assert_eq!(scale_for_dpi(32, 0), 32);
     }
 }
+
+/// Structured diagnostics: one line, stable field order, no dependencies.
+/// Format: `HH:MM:SS LEVEL component message`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LogLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+}
+
+impl LogLevel {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LogLevel::Error => "ERROR",
+            LogLevel::Warn => "WARN",
+            LogLevel::Info => "INFO",
+            LogLevel::Debug => "DEBUG",
+        }
+    }
+}
+
+pub fn format_log_line(time: TimeOfDay, level: LogLevel, component: &str, message: &str) -> String {
+    // Keep one physical line per record: strip embedded newlines from fields
+    // so log parsing and rotation stay trivial.
+    let component: String = component
+        .chars()
+        .filter(|c| *c != '\n' && *c != '\r')
+        .collect();
+    let message: String = message
+        .chars()
+        .filter(|c| *c != '\n' && *c != '\r')
+        .collect();
+    format!(
+        "{} {} {} {}",
+        time.format_hh_mm_ss(),
+        level.as_str(),
+        component,
+        message
+    )
+}
+
+/// Shared desktop configuration interface (values only; file format and
+/// location are a maintainer decision — see docs/platform-architecture.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DesktopConfig {
+    pub top_bar_height_design_px: i32,
+    pub clock_show_seconds: bool,
+    pub animations_enabled: bool,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self {
+            top_bar_height_design_px: TOP_BAR_HEIGHT_DESIGN_PX,
+            clock_show_seconds: false,
+            // Off by default: target tier includes 4 GB / HDD / old iGPU.
+            animations_enabled: false,
+        }
+    }
+}
+
+impl DesktopConfig {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !(16..=96).contains(&self.top_bar_height_design_px) {
+            return Err("top_bar_height_design_px out of range 16..=96");
+        }
+        Ok(())
+    }
+}
+
+/// A request to launch an application or open a document, validated before
+/// any platform call. The platform layer (ShellExecuteW) lives in the
+/// component crate; validation is shared and testable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchRequest {
+    pub target: String,
+    pub arguments: Option<String>,
+}
+
+impl LaunchRequest {
+    pub fn new(target: impl Into<String>) -> Result<Self, &'static str> {
+        let target = target.into();
+        if target.trim().is_empty() {
+            return Err("launch target must not be empty");
+        }
+        if target.contains('\0') {
+            return Err("launch target must not contain NUL");
+        }
+        Ok(Self {
+            target,
+            arguments: None,
+        })
+    }
+}
+
+/// Component lifecycle error reporting: components report a stable code plus
+/// a human message; the shell decides presentation. No component may panic
+/// across this boundary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentError {
+    pub component: &'static str,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl std::fmt::Display for ComponentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} [{}] {}", self.component, self.code, self.message)
+    }
+}
+
+impl std::error::Error for ComponentError {}
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::*;
+
+    #[test]
+    fn log_line_is_single_line_and_stable() {
+        let t = TimeOfDay::new(1, 2, 3).unwrap();
+        assert_eq!(
+            format_log_line(t, LogLevel::Warn, "desktop", "timer\nfailed"),
+            "01:02:03 WARN desktop timerfailed"
+        );
+    }
+
+    #[test]
+    fn default_config_is_valid_and_conservative() {
+        let c = DesktopConfig::default();
+        assert!(c.validate().is_ok());
+        assert!(!c.animations_enabled);
+    }
+
+    #[test]
+    fn config_validation_rejects_absurd_height() {
+        let c = DesktopConfig {
+            top_bar_height_design_px: 4,
+            ..Default::default()
+        };
+        assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn launch_request_validation() {
+        assert!(LaunchRequest::new("notepad.exe").is_ok());
+        assert!(LaunchRequest::new("  ").is_err());
+        assert!(LaunchRequest::new("a\0b").is_err());
+    }
+}

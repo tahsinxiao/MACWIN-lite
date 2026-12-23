@@ -32,7 +32,7 @@ mod windows_app {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::null_mut;
 
-    use macwin_core::{scale_for_dpi, TimeOfDay, TOP_BAR_HEIGHT_DESIGN_PX};
+    use macwin_core::{format_log_line, scale_for_dpi, DesktopConfig, LogLevel, TimeOfDay};
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -46,9 +46,10 @@ mod windows_app {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetMessageW, LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer, ShowWindow,
-        TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_PAINT,
-        WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+        GetMessageW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer,
+        SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MINMAXINFO, MSG,
+        SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
+        WM_DPICHANGED, WM_GETMINMAXINFO, WM_PAINT, WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
     };
 
     const TIMER_ID_CLOCK: usize = 1;
@@ -104,7 +105,7 @@ mod windows_app {
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 720,
-                scale_for_dpi(TOP_BAR_HEIGHT_DESIGN_PX * 4, 96),
+                scale_for_dpi(DesktopConfig::default().top_bar_height_design_px * 4, 96),
                 null_mut(),
                 null_mut(),
                 instance,
@@ -114,9 +115,11 @@ mod windows_app {
                 return Err(last_error("CreateWindowExW failed"));
             }
 
-            // 1-second clock tick. If the timer cannot be created the window
-            // still works; the clock simply does not refresh.
-            let _ = SetTimer(hwnd, TIMER_ID_CLOCK, 1000, None);
+            // 1-second clock tick. Timer failure is reported, not hidden:
+            // the window still works, but the clock will not refresh.
+            if SetTimer(hwnd, TIMER_ID_CLOCK, 1000, None) == 0 {
+                log(LogLevel::Warn, "SetTimer failed; clock will not refresh");
+            }
 
             ShowWindow(hwnd, SW_SHOW);
 
@@ -136,6 +139,22 @@ mod windows_app {
             }
             Ok(())
         }
+    }
+
+    fn log(level: LogLevel, message: &str) {
+        let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        unsafe { GetLocalTime(&mut st) };
+        let time = TimeOfDay::new(st.wHour as u8, st.wMinute as u8, st.wSecond as u8).unwrap_or(
+            TimeOfDay {
+                hour: 0,
+                minute: 0,
+                second: 0,
+            },
+        );
+        eprintln!(
+            "{}",
+            format_log_line(time, level, "macwin-desktop", message)
+        );
     }
 
     fn current_clock_text() -> String {
@@ -167,7 +186,8 @@ mod windows_app {
                     // Reserve a top-bar-height band at the top; the clock is
                     // centered in it. DPI-scaled so it tracks monitor DPI.
                     let dpi = GetDpiForWindow(hwnd);
-                    rect.bottom = scale_for_dpi(TOP_BAR_HEIGHT_DESIGN_PX, dpi);
+                    rect.bottom =
+                        scale_for_dpi(DesktopConfig::default().top_bar_height_design_px, dpi);
                     SetBkMode(hdc, TRANSPARENT as i32);
                     let text = wide(&current_clock_text());
                     DrawTextW(
@@ -181,12 +201,48 @@ mod windows_app {
                 }
                 0
             }
+            WM_DPICHANGED => {
+                // lparam points to the suggested new window rectangle for the
+                // new DPI. Apply it verbatim; repaint happens via WM_PAINT.
+                let suggested = lparam as *const RECT;
+                if !suggested.is_null() {
+                    let r = &*suggested;
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                InvalidateRect(hwnd, null_mut(), 1);
+                0
+            }
+            WM_DISPLAYCHANGE => {
+                // Monitor added/removed or resolution changed: repaint with
+                // current DPI. No state is cached across displays.
+                InvalidateRect(hwnd, null_mut(), 1);
+                0
+            }
+            WM_GETMINMAXINFO => {
+                let info = lparam as *mut MINMAXINFO;
+                if !info.is_null() {
+                    let dpi = GetDpiForWindow(hwnd);
+                    (*info).ptMinTrackSize.x = scale_for_dpi(320, dpi);
+                    (*info).ptMinTrackSize.y = scale_for_dpi(96, dpi);
+                }
+                0
+            }
             WM_CLOSE => {
                 // Safe shutdown: no state to persist, no shell to restore.
                 DestroyWindow(hwnd);
                 0
             }
             WM_DESTROY => {
+                // Resource cleanup: stop the clock timer before quitting.
+                KillTimer(hwnd, TIMER_ID_CLOCK);
                 PostQuitMessage(0);
                 0
             }
