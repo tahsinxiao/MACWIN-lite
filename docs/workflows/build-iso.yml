@@ -27,10 +27,13 @@ jobs:
       - name: SelfTest (no Apply; does not prove DISM/ISO)
         shell: powershell
         run: |
-          .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" -SelfTest 2>&1 |
-            Tee-Object -Append validate.log
-          "SelfTest exit: $LASTEXITCODE" | Tee-Object -Append validate.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = 0
+          try {
+            .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" -SelfTest *>&1 |
+              Tee-Object -Append validate.log
+          } catch { $_ | Tee-Object -Append validate.log; $code = 1 }
+          "SelfTest exit: $code" | Tee-Object -Append validate.log
+          if ($code -ne 0) { exit $code }
       - name: Dry-run plan (no Apply)
         shell: powershell
         run: |
@@ -40,7 +43,7 @@ jobs:
           New-Item -ItemType File -Force "$env:RUNNER_TEMP\macwin\install-base.wim","$env:RUNNER_TEMP\macwin\install.wim","$env:RUNNER_TEMP\macwin\iso-source\boot\etfsboot.com","$env:RUNNER_TEMP\macwin\iso-source\efi\microsoft\boot\efisys.bin" | Out-Null
           # Hosted runner has no ADK/oscdimg: dry-run without -MakeIso.
           # ISO preflight/generation is Acer BUILD-only, not validated here.
-          .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" 2>&1 |
+          .\scripts\image\Build-MacwinImage.ps1 -WorkDir "$env:RUNNER_TEMP\macwin" *>&1 |
             Tee-Object -Append validate.log
       - name: Upload validation logs
         if: always()
